@@ -1,7 +1,7 @@
 """Runs every 30 minutes: lock picks shortly before kickoff, grade finished games."""
 import datetime as dt, sys
 from common import DATA, GAMES_CSV, download, app_data, ingest, now_et
-import grading
+import grading, odds
 
 
 def run(fetch_games=True):
@@ -12,6 +12,12 @@ def run(fetch_games=True):
     if locks:
         print('lock', [r['game'] for r in locks], ingest('results', locks))
     results = results + locks
+    utc = dt.datetime.now(dt.timezone.utc)
+    if odds.due_for_close(results, utc):
+        events, credits = odds.fetch()
+        closes = odds.closing_rows(results, odds.parse(events), utc)
+        if closes:
+            print('closing lines', [r['game'] for r in closes], ingest('results', closes), 'credits left', credits)
     if any(r.get('away_pts') is None for r in results):
         if fetch_games:
             download(GAMES_CSV, f'{DATA}/games.csv')

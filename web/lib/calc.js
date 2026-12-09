@@ -67,3 +67,38 @@ export function fmtStat(k, v) {
   if (k.includes('EPA')) return (v >= 0 ? '+' : '') + Number(v).toFixed(3);
   return Number(v).toFixed(k.includes('Yds') || k.includes('Points') ? 1 : 2);
 }
+
+// Closing line value: positive = the locked pick beat the closing number.
+export function clv(r) {
+  const out = {};
+  const [a, h] = r.game.split(' @ ');
+  if (r.spread && r.close_sp != null) {
+    const [team, line] = [r.spread.slice(0, r.spread.lastIndexOf(' ')), r.spread.slice(r.spread.lastIndexOf(' ') + 1)];
+    const pick = line === 'PK' ? 0 : Number(line);
+    const close = team === h ? Number(r.close_sp) : -Number(r.close_sp);
+    out.sp = pick - close;
+  }
+  if (r.ou && r.close_tot != null) {
+    const [side, line] = r.ou.split(' ');
+    out.ou = side === 'Over' ? Number(r.close_tot) - Number(line) : Number(line) - Number(r.close_tot);
+  }
+  if (r.ml && r.ml_price != null && r.close_aml != null) {
+    const close = r.ml === h ? r.close_hml : r.close_aml;
+    out.ml = breakEven(close) - breakEven(r.ml_price);
+  }
+  return out;
+}
+
+export function clvSummary(rows) {
+  const xs = [];
+  for (const r of rows) {
+    const c = clv(r);
+    if (c.sp != null) xs.push(Math.sign(c.sp));
+    if (c.ou != null) xs.push(Math.sign(c.ou));
+    if (c.ml != null) xs.push(Math.sign(c.ml));
+  }
+  const beat = xs.filter((x) => x > 0).length, same = xs.filter((x) => x === 0).length;
+  return { n: xs.length, beat, same, worse: xs.length - beat - same };
+}
+
+export const fmtLine = (x) => (x === 0 ? 'PK' : (x > 0 ? '+' : '') + Number(x).toFixed(1));

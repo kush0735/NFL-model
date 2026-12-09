@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAppData } from '@/lib/data';
-import { fo, pct, scoreColor, resColor, nick, picksOf, summarize, PAIRS, fmtStat, BE110 } from '@/lib/calc';
+import { fo, pct, scoreColor, resColor, nick, picksOf, summarize, PAIRS, fmtStat, BE110, clv, clvSummary, fmtLine } from '@/lib/calc';
 
 const ICON = {
   slate: 'M4 6h16M4 12h16M4 18h10',
@@ -188,18 +188,66 @@ function Game({ g, data, settings }) {
               </div>
             );
           })}
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div className="lbl">Odds</div>
-            <div className="row"><span>Moneyline</span><b>{g.aml != null ? `${g.a} ${fo(g.aml)} · ${g.h} ${fo(g.hml)}` : '—'}</b></div>
-            <div className="row"><span>Spread</span><b>{fav}</b></div>
-            <div className="row"><span>Total</span><b>{g.mtot ?? '—'}</b></div>
-            <div className="sub">Consensus line. Prices from each sportsbook, line movement and closing line value appear here once the odds API is connected.</div>
-          </div>
+          <Odds g={g} />
           {g.notes && <div className="card"><div className="lbl">Model notes</div><div style={{ marginTop: 4 }}>{g.notes}</div></div>}
         </>
       )}
       {sub === 'matchup' && <Matchup g={g} rank={data.rank || {}} />}
       {sub === 'form' && <Form g={g} log={data.log || {}} h2h={data.h2h || {}} />}
+    </>
+  );
+}
+
+function Odds({ g }) {
+  const o = g.odds;
+  const fav = (sp) => (sp == null ? '—' : sp === 0 ? 'PK' : sp < 0 ? `${g.h} ${fmtLine(sp)}` : `${g.a} ${fmtLine(-sp)}`);
+  if (!o) {
+    return (
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="lbl">Odds</div>
+        <div className="row"><span>Moneyline</span><b>{g.aml != null ? `${g.a} ${fo(g.aml)} · ${g.h} ${fo(g.hml)}` : '—'}</b></div>
+        <div className="row"><span>Spread</span><b>{fav(g.mline)}</b></div>
+        <div className="row"><span>Total</span><b>{g.mtot ?? '—'}</b></div>
+        <div className="sub">No sportsbook prices yet for this game.</div>
+      </div>
+    );
+  }
+  const c = o.cons, op = o.open || {};
+  const moved = (a, b) => a != null && b != null && Number(a) !== Number(b);
+  const books = o.books;
+  const best = (k) => Math.max(...books.filter((b) => b[k] != null).map((b) => b[k]));
+  const bA = best('aml'), bH = best('hml');
+  const spBest = { a: Math.max(...books.filter((b) => b.sp != null).map((b) => -b.sp)), h: Math.max(...books.filter((b) => b.sp != null).map((b) => b.sp)) };
+  const hi = { color: 'var(--good)', fontWeight: 700 };
+  const upd = o.ts ? new Date(o.ts).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) : '';
+  return (
+    <>
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="row"><span className="lbl">Market · {c.n} books</span><span className="sub">{upd} ET</span></div>
+        <div className="row"><span>Spread</span><b>{fav(c.sp)}{moved(op.sp, c.sp) && <span className="sub" style={{ fontWeight: 500 }}> · opened {fav(op.sp)}</span>}</b></div>
+        <div className="row"><span>Total</span><b>{c.tot ?? '—'}{moved(op.tot, c.tot) && <span className="sub" style={{ fontWeight: 500 }}> · opened {op.tot}</span>}</b></div>
+        <div className="row"><span>Moneyline</span><b>{c.aml != null ? `${g.a} ${fo(c.aml)} · ${g.h} ${fo(c.hml)}` : '—'}</b></div>
+        {c.best_aml && (
+          <div className="sub">Best ML: {g.a} {fo(c.best_aml.o)} at {c.best_aml.b} · {g.h} {fo(c.best_hml.o)} at {c.best_hml.b}</div>
+        )}
+      </div>
+      <div className="card" style={{ padding: '8px 12px', overflowX: 'auto' }}>
+        <table className="t">
+          <thead><tr><th scope="col" style={{ width: '28%' }}>Book</th><th scope="col">{g.a} ML</th><th scope="col">{g.h} ML</th><th scope="col">{g.h} spread</th><th scope="col">Total</th></tr></thead>
+          <tbody>
+            {books.map((b) => (
+              <tr key={b.b}>
+                <th scope="row" style={{ fontWeight: 600 }}>{b.b}</th>
+                <td style={b.aml === bA ? hi : null}>{b.aml != null ? fo(b.aml) : '—'}</td>
+                <td style={b.hml === bH ? hi : null}>{b.hml != null ? fo(b.hml) : '—'}</td>
+                <td style={b.sp != null && (b.sp === spBest.h || -b.sp === spBest.a) && b.sp !== c.sp ? hi : null}>{b.sp != null ? fmtLine(b.sp) : '—'}</td>
+                <td>{b.tot ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="sub" style={{ marginTop: 6 }}>Green = best price or an off-market number worth shopping for.</div>
+      </div>
     </>
   );
 }
@@ -300,6 +348,7 @@ function Results({ rows }) {
   const RS = rows.filter((r) => wk === 'all' || r.week === wk);
   const graded = RS.filter((r) => r.away_pts != null);
   const sum = summarize(graded);
+  const cs = clvSummary(RS);
   const opts = [['all', 'All'], ...weeks.slice(-3).map((w) => [w, `Wk ${w}`])];
   const chip = (t, x) => <Tag text={`${t} ${x || '·'}`} color={resColor(x)} />;
   return (
@@ -319,6 +368,12 @@ function Results({ rows }) {
         </table>
         <div className="sub" style={{ marginTop: 6 }}>*Flat $100 per bet. Spreads and totals at −110.</div>
       </div>
+      {cs.n > 0 && (
+        <div className="card row">
+          <div><div className="lbl">Closing line value</div><div style={{ fontSize: 17, fontWeight: 700 }}>Beat the close {cs.beat} of {cs.n}</div></div>
+          <div className="sub" style={{ textAlign: 'right' }}>{cs.same} same<br />{cs.worse} worse</div>
+        </div>
+      )}
       {[...RS].reverse().map((r) => (
         <div key={r.game_id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px' }}>
           <div className="row"><b>{r.game}</b><span className="sub">Wk {r.week} · {r.away_pts != null ? `Final ${r.away_pts}–${r.home_pts}` : 'Pending'}</span></div>
@@ -327,11 +382,27 @@ function Results({ rows }) {
             {chip(r.spread || '—', r.spread_res)}
             {chip(r.ou || '—', r.ou_res)}
           </div>
+          <ClvLine r={r} />
           {r.top && <div style={{ fontSize: 11.5, color: resColor(r.top_res)[0] }}>Top Pick: {r.top} · {r.top_res === 'W' ? 'Won' : r.top_res === 'L' ? 'Lost' : r.top_res === 'P' ? 'Push' : 'Pending'}</div>}
         </div>
       ))}
       {RS.length === 0 && <div className="card empty">No games logged yet.</div>}
     </>
+  );
+}
+
+function ClvLine({ r }) {
+  const c = clv(r);
+  const parts = [];
+  const col = (v) => (v > 0 ? 'var(--good)' : v < 0 ? 'var(--bad)' : 'var(--muted)');
+  if (c.sp != null) parts.push(['Spread', (c.sp >= 0 ? '+' : '') + c.sp.toFixed(1) + ' pts', c.sp]);
+  if (c.ou != null) parts.push(['Total', (c.ou >= 0 ? '+' : '') + c.ou.toFixed(1) + ' pts', c.ou]);
+  if (c.ml != null) parts.push(['ML', (c.ml >= 0 ? '+' : '') + (c.ml * 100).toFixed(1) + '%', c.ml]);
+  if (!parts.length) return null;
+  return (
+    <div style={{ fontSize: 11.5 }} className="muted">
+      CLV: {parts.map(([l, t, v], i) => <span key={l}>{i ? ' · ' : ''}{l} <b style={{ color: col(v) }}>{t}</b></span>)}
+    </div>
   );
 }
 
@@ -358,8 +429,10 @@ function Model({ meta, results, settings, set }) {
     ['Play-by-play (nflverse)', 'Ratings, rankings, game logs', 'Connected', ok],
     ['Injuries (nflverse)', 'Refreshed every morning', 'Connected', ok],
     ['Weather (Open-Meteo)', 'Kickoff forecast, outdoor games', 'Connected', ok],
-    ['Odds API', 'Prices by sportsbook, line movement, CLV', 'Not connected', off],
+    ['Odds API', meta.odds?.ok ? `${meta.odds.games} games priced${meta.odds.credits ? ` · ${meta.odds.credits} credits left` : ''}` : 'Prices by sportsbook, line movement, CLV',
+      meta.odds?.ok ? 'Connected' : 'Not connected', meta.odds?.ok ? ok : off],
     ['Slate build', 'Daily 8:47 AM ET, Wednesday noon', 'Scheduled', warn],
+    ['Closing lines', 'Captured ~30 min before each kickoff', meta.odds?.ok ? 'Scheduled' : 'Needs odds', meta.odds?.ok ? warn : off],
     ['Lock and grade', 'Every 30 minutes', 'Scheduled', warn],
   ];
   return (

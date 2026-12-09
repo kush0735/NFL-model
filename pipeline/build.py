@@ -4,7 +4,7 @@ Usage: python build.py [--dry-run] [--skip-download]
 """
 import json, os, subprocess, sys, datetime as dt
 from common import DATA, NFLVERSE, GAMES_CSV, download, get_json, current_season, now_et, ingest, app_data
-import picks, grading
+import picks, grading, odds
 from teams import TEAMS
 
 DRY = '--dry-run' in sys.argv
@@ -88,14 +88,26 @@ def main():
     week = wk['week']
     step('research.py', str(season), str(week))
     wx = weather_for(wk['games'])
+    events, credits = odds.fetch()
+    parsed = odds.parse(events)
+    swapped = odds.apply_to_week(wk, parsed)
+    print(f'odds: {len(parsed)} games priced, {swapped} using live consensus, credits left {credits}')
     slate = picks.build(wk, wx)
     for g in slate:
         g['an'], g['hn'] = TEAMS[g['a']][0], TEAMS[g['h']][0]
     rank, logs, h2h = research_blobs()
     now = now_et()
+    prev = []
+    if not DRY:
+        try:
+            prev = app_data().get('slate') or []
+        except Exception as e:  # noqa: BLE001
+            print('could not read previous slate', e)
+    odds.attach(slate, parsed, prev, now.isoformat())
     meta = dict(season=season, week=week, updated_at=now.isoformat(), updated_text=now.strftime('%a %-m/%-d %-I:%M %p ET'),
                 games=len(slate), total_bias=round(-wk.get('total_bias', 0.0), 2), settings=picks.S,
-                injuries=wk['injuries'], qbs=wk['qbs'][:64])
+                injuries=wk['injuries'], qbs=wk['qbs'][:64],
+                odds=dict(ok=events is not None, games=len(parsed), live=swapped, credits=credits, ts=now.isoformat()))
     os.makedirs(f'{DATA}/out', exist_ok=True)
     for k, v in dict(meta=meta, slate=slate, rank=rank, log=logs, h2h=h2h).items():
         json.dump(v, open(f'{DATA}/out/{k}.json', 'w'), default=str)

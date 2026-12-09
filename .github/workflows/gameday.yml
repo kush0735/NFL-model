@@ -24,4 +24,5 @@ jobs:
         env:
           NFL_DATA: ${{ github.workspace }}/data
           NFL_INGEST_TOKEN: ${{ secrets.NFL_INGEST_TOKEN }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python gameday.py
