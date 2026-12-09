@@ -10,7 +10,7 @@ ET = ZoneInfo('America/New_York')
 # Public by design: the publishable key can only call the two nfl_ functions.
 SUPABASE_URL = os.environ.get('SUPABASE_URL', 'https://vjfkyyptqngmmeygtbwg.supabase.co')
 SUPABASE_KEY = os.environ.get('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_MUWACyFRqVd3NOcX7R5xnQ_Tx4063NE')
-TOKEN = os.environ.get('NFL_INGEST_TOKEN', '')
+TOKEN = os.environ.get('NFL_INGEST_TOKEN', '').strip().strip('`"\'').strip()
 
 NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download'
 GAMES_CSV = 'https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv'
