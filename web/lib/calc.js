@@ -1,5 +1,15 @@
 // Shared math and formatting, same rules as the pipeline and the old Google Sheet.
 export const BE110 = 110 / 210;
+// Backtest 2022-26: spread picks scoring 4+ won 56-62% every season; under 4 they lost. Totals need 5 for a Top Pick.
+export const SPREAD_CUT = 4;
+export const isLean = (g) => !!g.sp && g.sps < SPREAD_CUT;
+export function topOf(g, cut) {
+  const c = [];
+  if (g.sp && g.sps >= cut - 1) c.push([g.sps, 1, g.sp]);
+  if (g.ou && g.ous >= cut) c.push([g.ous, 0, g.ou]);
+  c.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  return c.length ? c[0][2] : '';
+}
 export const fo = (o) => (o > 0 ? '+' + o : '' + o);
 export const pct = (p, d = 1) => (p * 100).toFixed(d) + '%';
 export const breakEven = (o) => (o < 0 ? -o / (100 - o) : 100 / (o + 100));
@@ -16,10 +26,10 @@ export function kellyStake(p, odds, frac, bank) {
 export function picksOf(g, frac, bank) {
   const out = [];
   if (g.ml) out.push({ key: 'ml', type: 'MONEYLINE', label: `${g.ml} ${fo(g.mlp)}`, p: g.mlwp, o: g.mlp, score: g.mls });
-  if (g.sp) out.push({ key: 'sp', type: 'SPREAD', label: g.sp, p: g.spc, o: -110, score: g.sps });
+  if (g.sp) out.push({ key: 'sp', type: 'SPREAD', label: g.sp, p: g.spc, o: -110, score: g.sps, lean: g.sps < SPREAD_CUT });
   if (g.ou) out.push({ key: 'ou', type: 'TOTAL', label: g.ou, p: g.ouc, o: -110, score: g.ous });
   return out.map((x) => {
-    const be = breakEven(x.o), edge = x.p - be, stake = kellyStake(x.p, x.o, frac, bank);
+    const be = breakEven(x.o), edge = x.p - be, stake = x.lean ? 0 : kellyStake(x.p, x.o, frac, bank);
     return { ...x, be, edge, stake };
   });
 }

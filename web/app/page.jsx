@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAppData } from '@/lib/data';
-import { fo, pct, scoreColor, resColor, nick, picksOf, summarize, PAIRS, fmtStat, BE110, clv, clvSummary, fmtLine } from '@/lib/calc';
+import { fo, pct, scoreColor, resColor, nick, picksOf, summarize, PAIRS, fmtStat, BE110, clv, clvSummary, fmtLine, isLean, topOf } from '@/lib/calc';
 
 const ICON = {
   slate: 'M4 6h16M4 12h16M4 18h10',
@@ -82,9 +82,9 @@ function Slate({ slate, cut, onOpen }) {
   const [sort, setSort] = useState('time');
   const F = {
     all: () => true,
-    value: (g) => !!g.ml || g.spc > BE110 || g.ouc > BE110,
+    value: (g) => (!!g.sp && !isLean(g)) || g.ous > 0,
     lean: (g) => g.best >= 2,
-    top: (g) => g.best >= cut,
+    top: (g) => !!topOf(g, cut),
   };
   const counts = Object.fromEntries(Object.keys(F).map((k) => [k, slate.filter(F[k]).length]));
   let list = slate.filter(F[filter]);
@@ -92,7 +92,7 @@ function Slate({ slate, cut, onOpen }) {
   return (
     <>
       <div className="chips">
-        {[['all', 'All'], ['value', 'Value'], ['lean', 'Leans 2+'], ['top', 'Top Picks']].map(([k, l]) => (
+        {[['all', 'All'], ['value', 'Bets'], ['lean', 'Score 2+'], ['top', 'Top Picks']].map(([k, l]) => (
           <button key={k} className={'chip' + (filter === k ? ' on' : '')} onClick={() => setFilter(k)}>{l} {counts[k]}</button>
         ))}
       </div>
@@ -101,12 +101,12 @@ function Slate({ slate, cut, onOpen }) {
         <button style={{ height: 32, color: 'var(--acc)', fontWeight: 600 }} onClick={() => setSort(sort === 'time' ? 'score' : 'time')}>Sort: {sort === 'time' ? 'Kickoff' : 'Best score'}</button>
       </div>
       {list.map((g) => {
-        const b = scoreColor(g.best);
+        const b = scoreColor(g.best), top = topOf(g, cut);
         return (
           <button key={g.id} className="card game" onClick={() => onOpen(g.id)}>
             <div className="row" style={{ width: '100%' }}>
               <span className="sub">{g.k}</span>
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 10, color: b[0], background: b[1] }}>Best {g.best.toFixed(1)}{g.top ? ' · Top Pick' : ''}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 10, color: b[0], background: b[1] }}>Best {g.best.toFixed(1)}{top ? ' · Top Pick' : ''}</span>
             </div>
             <div className="teams">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -119,15 +119,14 @@ function Slate({ slate, cut, onOpen }) {
                 <span className="sub">{g.bline} · O/U {g.mtot ?? '—'}</span>
               </div>
             </div>
-            <div className="grid3" style={{ width: '100%' }}>
-              <Tag text={g.ml ? `ML ${g.ml} ${fo(g.mlp)}` : 'ML: no value'} color={scoreColor(g.mls)} />
-              <Tag text={g.sp || 'Spread: —'} color={scoreColor(g.sps)} />
+            <div className="grid2" style={{ width: '100%' }}>
+              <Tag text={g.sp ? (isLean(g) ? `${g.sp} · lean` : g.sp) : 'Spread: —'} color={isLean(g) ? scoreColor(0) : scoreColor(g.sps)} />
               <Tag text={g.ou || 'Total: —'} color={scoreColor(g.ous)} />
             </div>
           </button>
         );
       })}
-      {list.length === 0 && <div className="card empty">No games match this filter. Top Picks need a score of {cut.toFixed(1)} or more.</div>}
+      {list.length === 0 && <div className="card empty">No games match this filter. Top Picks need a spread score of {(cut - 1).toFixed(1)}+ or a total score of {cut.toFixed(1)}+.</div>}
     </>
   );
 }
@@ -167,14 +166,14 @@ function Game({ g, data, settings }) {
           </div>
           <div className="card row">
             <div><div className="lbl">Likely winner</div><div style={{ fontSize: 18, fontWeight: 700 }}>{g.win} <span className="muted" style={{ fontWeight: 500, fontSize: 14 }}>wins {Math.round(g.wp * 100)}%</span></div></div>
-            <div className="sub" style={{ textAlign: 'right' }}>Moneyline<br />{g.ml ? `Value: ${g.ml} ${fo(g.mlp)}` : 'No value at these prices'}</div>
+            <div className="sub" style={{ textAlign: 'right', maxWidth: 150 }}>Info only, not a bet.<br />Moneyline value bets lost money in backtests.</div>
           </div>
           {picksOf(g, settings.kf, settings.bank).map((p) => {
             const s = scoreColor(p.score);
             return (
               <div className="card" key={p.key} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="row">
-                  <div><div className="lbl">{p.type}</div><div style={{ fontSize: 17, fontWeight: 700 }}>{p.label}</div></div>
+                  <div><div className="lbl">{p.type}{p.lean ? ' · LEAN' : ''}</div><div style={{ fontSize: 17, fontWeight: 700 }}>{p.label}</div></div>
                   <div className="score" style={{ color: s[0], background: s[1] }}><div style={{ fontSize: 9.5 }}>SCORE</div><div style={{ fontSize: 18, fontWeight: 700 }}>{p.score.toFixed(1)}</div></div>
                 </div>
                 <div className="grid3 sub">
@@ -183,7 +182,7 @@ function Game({ g, data, settings }) {
                   <div>Edge<br /><b style={{ fontSize: 13, color: p.edge > 0 ? 'var(--good)' : 'var(--bad)' }}>{(p.edge >= 0 ? '+' : '') + (p.edge * 100).toFixed(1)}%</b></div>
                 </div>
                 <div className="sub" style={{ borderTop: '1px solid var(--line2)', paddingTop: 8 }}>
-                  {p.stake > 0 ? `Suggested stake (${KF_TXT[settings.kf]} Kelly): $${p.stake}` : 'No stake: no edge at this price'}
+                  {p.lean ? 'Lean only, no bet: spread picks scoring under 4 lost money in the backtest.' : p.stake > 0 ? `Suggested stake (${KF_TXT[settings.kf]} Kelly): $${p.stake}` : 'No stake: no edge at this price'}
                 </div>
               </div>
             );
@@ -377,8 +376,8 @@ function Results({ rows }) {
       {[...RS].reverse().map((r) => (
         <div key={r.game_id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px' }}>
           <div className="row"><b>{r.game}</b><span className="sub">Wk {r.week} · {r.away_pts != null ? `Final ${r.away_pts}–${r.home_pts}` : 'Pending'}</span></div>
-          <div className="grid3">
-            {chip(r.ml ? `${r.ml} ML` : 'ML none', r.ml ? r.ml_res : 'P')}
+          <div className={r.ml ? 'grid3' : 'grid2'}>
+            {r.ml && chip(`${r.ml} ML`, r.ml_res)}
             {chip(r.spread || '—', r.spread_res)}
             {chip(r.ou || '—', r.ou_res)}
           </div>
@@ -412,14 +411,16 @@ function Model({ meta, results, settings, set }) {
   const steppers = [
     { l: 'Bankroll', d: 'Used to size suggested stakes', v: '$' + settings.bank.toLocaleString(), dec: () => set({ bank: Math.max(100, settings.bank - 100) }), inc: () => set({ bank: settings.bank + 100 }) },
     { l: 'Stake size', d: 'Fraction of the Kelly stake', v: KF_TXT[settings.kf], dec: () => set({ kf: KF[Math.max(0, ki - 1)] }), inc: () => set({ kf: KF[Math.min(2, ki + 1)] }) },
-    { l: 'Top Pick cutoff', d: 'Minimum score to highlight a pick', v: settings.cut.toFixed(1), dec: () => set({ cut: Math.max(1, settings.cut - 0.5) }), inc: () => set({ cut: Math.min(9, settings.cut + 0.5) }) },
+    { l: 'Top Pick cutoff', d: 'Totals need this score; spreads 1 less', v: settings.cut.toFixed(1), dec: () => set({ cut: Math.max(1, settings.cut - 0.5) }), inc: () => set({ cut: Math.min(9, settings.cut + 0.5) }) },
   ];
   const S = meta.settings || {};
   const info = [
     ['Blend', `${Math.round(100 * (S.w_spread ?? 0.25))}% model · ${100 - Math.round(100 * (S.w_spread ?? 0.25))}% market`],
     ['Max model vs market gap', `${S.cap ?? 4} pts`],
     ['Total bias correction', `${meta.total_bias >= 0 ? '+' : ''}${meta.total_bias ?? 0} pts (auto)`],
-    ['Backtest 2021–26, 1,603 games', 'Totals 52.0% · Spread 50.2%'],
+    ['Backtest 2022–26: spread score 4+', '58% (137 picks)'],
+    ['Backtest 2022–26: totals', '52%, near break-even'],
+    ['Moneyline value bets', 'Off (−16.6% per bet in backtest)'],
     ['Live record, all bets', `${all.rec} (${all.pct})`],
     ['Injuries in this week\'s numbers', `${(meta.injuries || []).length} players out or doubtful`],
     ['Last refresh', meta.updated_text || '—'],

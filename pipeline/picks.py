@@ -22,7 +22,9 @@ S = dict(
     sd_margin=13.0,     # B16
     sd_total=13.2,      # B17
     total_center=0.2,   # B18
-    top_cut=5.0,        # B25 Top Pick cutoff
+    top_cut=5.0,        # B25 Top Pick cutoff (totals)
+    top_cut_spread=4.0, # spread picks scoring 4+ won 56-62% in every season 2022-26 (walk-forward); under 4 lost
+    ml_value=False,     # moneyline value bets returned -16.6% per bet over 679 backtest bets: disabled
 )
 # Settings tab, D:E (points for a full-time starter out)
 POSVAL = {'T': 0.5, 'G': 0.3, 'C': 0.35, 'WR': 0.45, 'TE': 0.3, 'RB': 0.2, 'FB': 0.05, 'DE': 0.45, 'OLB': 0.35, 'DT': 0.3,
@@ -148,7 +150,7 @@ def game(g, coef, inj, wx):
         hb, ab = break_even(W), break_even(V)
         out['mkt_p_home'] = round(hb / (hb + ab), 4)
         eh, ea = ai - hb, (1 - ai) - ab
-        if max(eh, ea) > 0:
+        if S['ml_value'] and max(eh, ea) > 0:
             side_home = eh >= ea
             out['ml'] = h if side_home else a
             out['mlwp'] = round(ai if side_home else 1 - ai, 4)
@@ -160,6 +162,7 @@ def game(g, coef, inj, wx):
     else:
         out.update(ml='', mlwp=None, mlp=None, mledge=None, mls=0, mkt_p_home=None)
     out['best'] = max(out['sps'], out['ous'], out['mls'])
+    out['sp_lean'] = bool(out['sp']) and out['sps'] < S['top_cut_spread']
     # blended view
     out['win'] = h if X > 0 else (a if X < 0 else 'Toss-up')
     out['wp'] = round(max(ai, 1 - ai), 4)
@@ -167,15 +170,15 @@ def game(g, coef, inj, wx):
     out['bline'] = 'PK' if r2 == 0 else f"{h if X > 0 else a} -{r2 / 2:.1f}"
     out['ba'], out['bh'] = int(sround((Y - X) / 2)), int(sround((Y + X) / 2))
     out['proj'] = f"{a} {int(sround(N))} - {h} {int(sround(O))}"
-    # top pick (same rule as the lock task)
-    if out['best'] < S['top_cut']:
-        out['top'] = ''
-    elif out['ml'] and out['mls'] == out['best']:
-        out['top'] = out['ml'] + ' ML'
-    elif out['sps'] == out['best']:
-        out['top'] = out['sp']
-    else:
-        out['top'] = out['ou']
+    # top pick: spread qualifies at 4+, total at 5+ (moneyline only if ml_value is turned back on)
+    cands = []
+    if out['ml'] and out['mls'] >= S['top_cut']:
+        cands.append((out['mls'], 2, out['ml'] + ' ML'))
+    if out['sp'] and out['sps'] >= S['top_cut_spread']:
+        cands.append((out['sps'], 1, out['sp']))
+    if out['ou'] and out['ous'] >= S['top_cut']:
+        cands.append((out['ous'], 0, out['ou']))
+    out['top'] = max(cands)[2] if cands else ''
     return out
 
 
