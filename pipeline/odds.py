@@ -6,7 +6,20 @@ closing-line capture makes one call per kickoff window, about 150 credits a mont
 import datetime as dt, json, os, statistics, urllib.request, urllib.error
 from teams import TEAMS
 
-KEY = os.environ.get('ODDS_API_KEY', '').strip().strip('`"\'').strip()
+ENV_KEY = os.environ.get('ODDS_API_KEY', '').strip().strip('`"\'').strip()
+
+
+def api_key():
+    """The key saved from the app's Model tab wins; the GitHub secret is the fallback."""
+    try:
+        from common import rpc, TOKEN
+        if TOKEN:
+            k = (rpc('nfl_get_secret', {'p_token': TOKEN, 'p_name': 'odds_api_key'}) or '').strip()
+            if k:
+                return k, 'app'
+    except Exception as e:  # noqa: BLE001
+        print('odds: could not read the key saved in the app', e)
+    return ENV_KEY, 'github'
 URL = ('https://api.the-odds-api.com/v4/sports/americanfootball_nfl/odds'
        '?apiKey={k}&regions=us&markets=h2h,spreads,totals&oddsFormat=american&dateFormat=iso')
 BY_NAME = {v[0]: k for k, v in TEAMS.items()}
@@ -27,11 +40,13 @@ def half(x):
 
 def fetch():
     """Returns (events, credits_remaining) or (None, None) when no key or the API is down."""
-    if not KEY:
-        print('odds: ODDS_API_KEY not set, using nflverse lines')
+    key, src = api_key()
+    if not key:
+        print('odds: no Odds API key set, using nflverse lines')
         return None, None
+    print(f'odds: using key ending {key[-4:]} from {src}')
     try:
-        req = urllib.request.Request(URL.format(k=KEY), headers={'User-Agent': 'nfl-model'})
+        req = urllib.request.Request(URL.format(k=key), headers={'User-Agent': 'nfl-model'})
         with urllib.request.urlopen(req, timeout=30) as r:
             left = r.headers.get('x-requests-remaining')
             return json.loads(r.read()), left

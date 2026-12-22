@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { loadAppData } from '@/lib/data';
+import { loadAppData, checkPassword, saveSecret } from '@/lib/data';
 import { fo, pct, scoreColor, resColor, nick, picksOf, summarize, PAIRS, fmtStat, BE110, clv, clvSummary, fmtLine, isLean, topOf } from '@/lib/calc';
 
 const ICON = {
@@ -63,7 +63,7 @@ export default function App() {
         {data && tab === 'slate' && !game && <Slate slate={slate} cut={settings.cut} onOpen={setGid} />}
         {data && inGame && <Game g={game} data={data} settings={settings} />}
         {data && tab === 'results' && <Results rows={data.results || []} />}
-        {data && tab === 'model' && <Model meta={meta} results={data.results || []} settings={settings} set={setSettings} />}
+        {data && tab === 'model' && <Model meta={meta} keys={data.keys || {}} results={data.results || []} settings={settings} set={setSettings} />}
       </main>
       <nav className="nav">
         {['slate', 'results', 'model'].map((k) => (
@@ -390,6 +390,71 @@ function Results({ rows }) {
   );
 }
 
+function OddsKey({ saved, odds }) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState('');
+  const [pw, setPw] = useState('');
+  const [hasPw, setHasPw] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [cur, setCur] = useState(saved);
+  useEffect(() => { try { const v = localStorage.getItem('nfl-admin'); if (v) { setPw(v); setHasPw(true); } } catch {} }, []);
+  const fmtDate = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+
+  async function submit() {
+    const k = key.trim().replace(/^[`"']+|[`"']+$/g, '');
+    const p = pw.trim().replace(/^[`"']+|[`"']+$/g, '');
+    if (!k || !p) { setMsg({ bad: true, t: 'Enter the new key and your password.' }); return; }
+    setBusy(true); setMsg({ t: 'Testing the key…' });
+    try {
+      const chk = await fetch('/api/odds-check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k }) }).then((r) => r.json());
+      if (!chk.ok) { setMsg({ bad: true, t: chk.error || 'The Odds API rejected that key.' }); return; }
+      if (!(await checkPassword(p))) { setMsg({ bad: true, t: 'Wrong password. Use the NFL_INGEST_TOKEN value from GitHub.' }); setHasPw(false); try { localStorage.removeItem('nfl-admin'); } catch {} return; }
+      const res = await saveSecret(p, 'odds_api_key', k);
+      try { localStorage.setItem('nfl-admin', p); } catch {}
+      setHasPw(true);
+      setCur({ last4: res.last4, updated_at: new Date().toISOString() });
+      setKey(''); setOpen(false);
+      setMsg({ t: `Saved. The key works${chk.remaining ? ` and has ${chk.remaining} credits left` : ''}. Odds refresh with the next build (daily 8:47 AM ET).` });
+    } catch (e) {
+      setMsg({ bad: true, t: e.message || 'Something went wrong. Try again.' });
+    } finally { setBusy(false); }
+  }
+
+  const input = { width: '100%', height: 44, borderRadius: 10, border: '1px solid var(--line)', background: '#0E141B', color: 'var(--text)', padding: '0 12px', fontSize: 16 };
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row">
+        <div>
+          <div style={{ fontWeight: 600 }}>{cur ? `Key ending ${cur.last4}` : 'Using the GitHub secret'}</div>
+          <div className="sub">{cur ? `Saved here ${fmtDate(cur.updated_at)} ET` : 'No key saved in the app yet'}{odds?.credits ? ` · ${odds.credits} credits at last build` : ''}</div>
+        </div>
+        {!open && <button className="chip" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => { setOpen(true); setMsg(null); }}>Change key</button>}
+      </div>
+      {open && (
+        <>
+          <label className="sub" htmlFor="odds-key">New Odds API key</label>
+          <input id="odds-key" style={input} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Paste the key from the-odds-api.com" />
+          {!hasPw ? (
+            <>
+              <label className="sub" htmlFor="odds-pw">Password (your NFL_INGEST_TOKEN). This phone remembers it.</label>
+              <input id="odds-pw" type="password" style={input} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="off" />
+            </>
+          ) : (
+            <div className="row sub"><span>Password remembered on this phone</span>
+              <button style={{ color: 'var(--acc)', fontWeight: 600, height: 32 }} onClick={() => { setPw(''); setHasPw(false); try { localStorage.removeItem('nfl-admin'); } catch {} }}>Forget</button></div>
+          )}
+          <div className="grid2">
+            <button className="chip" style={{ height: 44, borderRadius: 10, textAlign: 'center' }} onClick={() => { setOpen(false); setKey(''); setMsg(null); }} disabled={busy}>Cancel</button>
+            <button className="chip on" style={{ height: 44, borderRadius: 10, textAlign: 'center', opacity: busy ? 0.6 : 1 }} onClick={submit} disabled={busy}>{busy ? 'Working…' : 'Test and save'}</button>
+          </div>
+        </>
+      )}
+      {msg && <div style={{ fontSize: 12, color: msg.bad ? 'var(--bad)' : 'var(--good)' }} role="status">{msg.t}</div>}
+    </div>
+  );
+}
+
 function ClvLine({ r }) {
   const c = clv(r);
   const parts = [];
@@ -405,7 +470,7 @@ function ClvLine({ r }) {
   );
 }
 
-function Model({ meta, results, settings, set }) {
+function Model({ meta, keys, results, settings, set }) {
   const ki = KF.indexOf(settings.kf);
   const all = summarize(results.filter((r) => r.away_pts != null))[3];
   const steppers = [
@@ -453,6 +518,8 @@ function Model({ meta, results, settings, set }) {
       <div className="card" style={{ padding: '4px 12px' }}>
         {info.map(([l, v]) => <div key={l} className="list-row"><span className="muted">{l}</span><b style={{ textAlign: 'right' }}>{v}</b></div>)}
       </div>
+      <b style={{ fontSize: 14, padding: '6px 2px 0' }}>Odds API key</b>
+      <OddsKey saved={keys.odds_api_key} odds={meta.odds} />
       <b style={{ fontSize: 14, padding: '6px 2px 0' }}>Data and schedule</b>
       <div className="card" style={{ padding: '4px 12px' }}>
         {sources.map(([l, d, s, c]) => (
