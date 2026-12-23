@@ -187,11 +187,13 @@ function Game({ g, data, settings }) {
               </div>
             );
           })}
+          <Situations g={g} />
+          <Injuries g={g} injuries={data.meta?.injuries || []} />
           <Odds g={g} />
           {g.notes && <div className="card"><div className="lbl">Model notes</div><div style={{ marginTop: 4 }}>{g.notes}</div></div>}
         </>
       )}
-      {sub === 'matchup' && <Matchup g={g} rank={data.rank || {}} />}
+      {sub === 'matchup' && <><Matchup g={g} rank={data.rank || {}} /><Splits g={g} splits={data.splits || {}} /></>}
       {sub === 'form' && <Form g={g} log={data.log || {}} h2h={data.h2h || {}} />}
     </>
   );
@@ -251,6 +253,113 @@ function Odds({ g }) {
   );
 }
 
+function Situations({ g }) {
+  const F = g.flags;
+  if (!F) return null;
+  const o = g.odds, moved = o && o.open && o.cons && o.open.sp != null && o.cons.sp != null ? o.cons.sp - o.open.sp : 0;
+  const teamName = (t) => (t === g.a ? g.an : g.hn) || t;
+  const col = { edge: 'var(--good)', fade: 'var(--bad)', none: 'var(--muted)' };
+  const lab = { edge: 'Holds up historically', fade: 'Fade historically', none: 'No reliable edge' };
+  const sides = F.filter((f) => !f.info), info = F.filter((f) => f.info);
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="lbl">Situation check</div>
+      {sides.length === 0 && info.length === 0 && Math.abs(moved) < 1 && <div className="muted">No notable situations for this game.</div>}
+      {sides.map((f, i) => (
+        <div key={i} style={{ borderTop: i ? '1px solid var(--line2)' : 0, paddingTop: i ? 8 : 0 }}>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <span><b>{f.team}</b> · {f.text}</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, whiteSpace: 'nowrap', color: col[f.verdict] }}>{lab[f.verdict]}</span>
+          </div>
+          <div className="sub">Teams in this spot covered {Math.round(f.cover * 1000) / 10}% of {f.n.toLocaleString()} games ({f.halves}: {Math.round(f.a * 100)}% / {Math.round(f.b * 100)}%)</div>
+        </div>
+      ))}
+      {Math.abs(moved) >= 1 && (
+        <div style={{ borderTop: sides.length ? '1px solid var(--line2)' : 0, paddingTop: sides.length ? 8 : 0 }}>
+          <b>Line moved {Math.abs(moved).toFixed(1)} pts since it opened</b>
+          <div className="sub">Toward {moved > 0 ? teamName(g.a) : teamName(g.h)}. Tracked through closing line value on the Results tab; no history to test yet.</div>
+        </div>
+      )}
+      {info.map((f, i) => (
+        <div key={'i' + i} style={{ borderTop: '1px solid var(--line2)', paddingTop: 8 }}>
+          <b style={{ color: 'var(--acc)' }}>{f.text}</b>
+          <div className="sub">{f.detail}</div>
+        </div>
+      ))}
+      <div className="sub" style={{ borderTop: '1px solid var(--line2)', paddingTop: 8 }}>
+        Backtested against the closing spread on every regular-season game since 2010. None of these spots, including classic "trap" spots, has beaten the line consistently in both halves of that history.
+      </div>
+    </div>
+  );
+}
+
+function Injuries({ g, injuries }) {
+  const W = { Out: 1, Doubtful: 1, Questionable: 0.33 };
+  const list = injuries.filter((x) => x.team === g.a || x.team === g.h);
+  const col = { Out: 'var(--bad)', Doubtful: 'var(--bad)', Questionable: '#FFD666' };
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="lbl">Injuries in the numbers</div>
+      {list.length === 0 && <div className="muted">No regulars listed yet. Reports come out Wednesday to Friday; the daily build picks them up.</div>}
+      {[g.a, g.h].map((t) => {
+        const L = list.filter((x) => x.team === t).sort((x, y) => W[y.status] * y.snap - W[x.status] * x.snap);
+        if (!L.length) return null;
+        const pts = t === g.a ? g.inj_a : g.inj_h;
+        return (
+          <div key={t} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="row"><b>{t}</b>{pts != null && <span className="sub">{Number(pts) <= 0 ? '' : '+'}{Number(pts).toFixed(1)} pts to {t}'s projection</span>}</div>
+            {L.map((x) => (
+              <div key={x.player} className="row" style={{ fontSize: 12 }}>
+                <span>{x.player} <span className="muted">{x.pos}</span></span>
+                <span><span style={{ color: col[x.status], fontWeight: 700 }}>{x.status}</span> <span className="muted">· {Math.round(x.snap * 100)}% snaps</span></span>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <div className="sub">Regulars only (25%+ of snaps). Out and Doubtful count fully; Questionable counts one third, because Questionable regulars have played 72% of the time since 2018.</div>
+    </div>
+  );
+}
+
+function Splits({ g, splits }) {
+  const [view, setView] = useState('venue');
+  const A = splits[g.a], H = splits[g.h];
+  if (!A || !H) return null;
+  const a = view === 'venue' ? A.away : A.all, h = view === 'venue' ? H.home : H.all;
+  if (!a || !h) return null;
+  const rec = (x) => `${x.w}–${x.l}${x.t ? '–' + x.t : ''}`, ats = (x) => `${x.aw}–${x.al}${x.ap ? '–' + x.ap : ''}`;
+  const sg = (v) => (v > 0 ? '+' : '') + v.toFixed(2);
+  const rows = [
+    ['Record', rec(a), rec(h)], ['Against the spread', ats(a), ats(h)],
+    ['Points scored / game', a.pf.toFixed(1), h.pf.toFixed(1)], ['Points allowed / game', a.pa.toFixed(1), h.pa.toFixed(1)],
+    ['Turnover margin / game', sg(a.tom), sg(h.tom)], ['Sacks / game', a.sacks.toFixed(1), h.sacks.toFixed(1)],
+    ['Sacked / game', a.sacked.toFixed(1), h.sacked.toFixed(1)],
+  ];
+  if (view === 'all' && A.press && H.press) {
+    rows.push(['Pressure allowed', (A.press.off_press * 100).toFixed(1) + '%', (H.press.off_press * 100).toFixed(1) + '%']);
+    rows.push(['Pressure generated', (A.press.def_press * 100).toFixed(1) + '%', (H.press.def_press * 100).toFixed(1) + '%']);
+    rows.push(['Blitz rate', (A.press.def_blitz * 100).toFixed(1) + '%', (H.press.def_blitz * 100).toFixed(1) + '%']);
+  }
+  return (
+    <>
+      <div className="row" style={{ padding: '6px 2px 0' }}>
+        <b style={{ fontSize: 14 }}>Home and away</b>
+        <div className="seg" style={{ gridTemplateColumns: 'repeat(2, minmax(0,1fr))', padding: 3 }}>
+          {[['venue', 'This venue'], ['all', 'Season']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} style={{ height: 30, padding: '0 10px' }} onClick={() => setView(k)}>{l}</button>)}
+        </div>
+      </div>
+      <div className="card" style={{ padding: '8px 12px' }}>
+        <table className="t">
+          <thead><tr><th scope="col" style={{ width: '44%' }}></th><th scope="col" style={{ width: '28%' }}>{g.a} {view === 'venue' ? 'away' : ''}</th><th scope="col" style={{ width: '28%' }}>{g.h} {view === 'venue' ? 'home' : ''}</th></tr></thead>
+          <tbody>{rows.map(([l, x, y]) => <tr key={l}><th scope="row" className="muted" style={{ fontWeight: 500 }}>{l}</th><td><b>{x}</b></td><td><b>{y}</b></td></tr>)}</tbody>
+        </table>
+        <div className="sub" style={{ marginTop: 6 }}>{view === 'venue' ? `${g.a} in ${a.g} road games, ${g.h} in ${h.g} home games.` : 'Whole season, home and away.'} Splits this small are mostly noise, so the model uses one league-wide home-field value and doesn't use these directly.</div>
+      </div>
+    </>
+  );
+}
+
 function Matchup({ g, rank }) {
   const [side, setSide] = useState(0);
   const O = side === 0 ? g.a : g.h, D = side === 0 ? g.h : g.a;
@@ -269,7 +378,7 @@ function Matchup({ g, rank }) {
         <table className="t">
           <thead><tr><th scope="col" style={{ width: '34%' }}>{O} offense</th><th scope="col" style={{ width: '12%' }}>Rk</th><th scope="col" style={{ width: '22%' }}>{D} D</th><th scope="col" style={{ width: '12%' }}>Rk</th><th scope="col" style={{ width: '20%' }}>Edge</th></tr></thead>
           <tbody>
-            {PAIRS.map(([o, d, l]) => {
+            {PAIRS.filter(([o, d]) => rank[O]['Off ' + o] && rank[D]['Def ' + d]).map(([o, d, l]) => {
               const ov = rank[O]['Off ' + o], dv = rank[D]['Def ' + d];
               const tie = ov[1] === dv[1], offE = ov[1] < dv[1], big = Math.abs(dv[1] - ov[1]) >= 10;
               return (
@@ -487,7 +596,9 @@ function Model({ meta, keys, results, settings, set }) {
     ['Backtest 2022–26: totals', '52%, near break-even'],
     ['Moneyline value bets', 'Off (−16.6% per bet in backtest)'],
     ['Live record, all bets', `${all.rec} (${all.pct})`],
-    ['Injuries in this week\'s numbers', `${(meta.injuries || []).length} players out or doubtful`],
+    ['Injuries in this week\'s numbers', `${(meta.injuries || []).length} regulars out, doubtful or questionable`],
+    ['Questionable players', 'Count one third (played 72% of the time since 2018)'],
+    ['Pressure and blitz stats', 'Shown in Matchup; tested, no gain in the model'],
     ['Last refresh', meta.updated_text || '—'],
   ];
   const ok = ['#7EE08F', '#16321F'], warn = ['#FFD666', '#352E14'], off = ['#FF8A8A', '#3A1D22'];

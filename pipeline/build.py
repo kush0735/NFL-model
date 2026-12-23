@@ -4,7 +4,8 @@ Usage: python build.py [--dry-run] [--skip-download]
 """
 import json, os, subprocess, sys, datetime as dt
 from common import DATA, NFLVERSE, GAMES_CSV, download, get_json, current_season, now_et, ingest, app_data
-import picks, grading, odds
+import picks, grading, odds, situations
+import pandas as pd
 from teams import TEAMS
 
 DRY = '--dry-run' in sys.argv
@@ -25,6 +26,10 @@ def fetch_data(season):
     download(GAMES_CSV, f'{DATA}/games.csv')
     download(f'{NFLVERSE}/injuries/injuries_{season}.csv', f'{DATA}/inj_{season}.csv')
     download(f'{NFLVERSE}/snap_counts/snap_counts_{season}.csv', f'{DATA}/snaps_{season}.csv')
+    try:
+        download(f'{NFLVERSE}/pfr_advstats/advstats_week_pass_{season}.csv', f'{DATA}/adv_pass_{season}.csv')
+    except RuntimeError as e:
+        print('pressure stats unavailable', e)
 
 
 def weather_for(games):
@@ -104,18 +109,33 @@ def main():
         except Exception as e:  # noqa: BLE001
             print('could not read previous slate', e)
     odds.attach(slate, parsed, prev, now.isoformat())
+    # home/away splits, pressure ranks and the situation check
+    splits = {}
+    try:
+        games = pd.read_csv(f'{DATA}/games.csv', low_memory=False)
+        pbp = pd.read_parquet(f'{DATA}/pbp_{season}.parquet', columns=['game_id', 'posteam', 'season_type', 'interception', 'fumble_lost', 'sack'])
+        ap = f'{DATA}/adv_pass_{season}.csv'
+        adv = pd.read_csv(ap) if os.path.exists(ap) else pd.DataFrame(columns=['game_type', 'team', 'opponent', 'times_pressured', 'times_pressured_pct', 'times_blitzed'])
+        splits = situations.splits(games, pbp, adv, season)
+        rank = situations.add_pressure_ranks(rank, adv)
+        fl = situations.flags_for_week(games, pbp, season, week, slate)
+        for g in slate:
+            g['flags'] = fl.get(g['id'], [])
+        print('situations:', sum(len(v) for v in fl.values()), 'notes;', len(splits), 'team splits')
+    except Exception as e:  # noqa: BLE001  (never block the slate on the extras)
+        print('situations failed', repr(e))
     meta = dict(season=season, week=week, updated_at=now.isoformat(), updated_text=now.strftime('%a %-m/%-d %-I:%M %p ET'),
                 games=len(slate), total_bias=round(-wk.get('total_bias', 0.0), 2), settings=picks.S,
                 injuries=wk['injuries'], qbs=wk['qbs'][:64],
                 odds=dict(ok=events is not None, games=len(parsed), live=swapped, credits=credits, ts=now.isoformat()))
     os.makedirs(f'{DATA}/out', exist_ok=True)
-    for k, v in dict(meta=meta, slate=slate, rank=rank, log=logs, h2h=h2h).items():
+    for k, v in dict(meta=meta, slate=slate, rank=rank, log=logs, h2h=h2h, splits=splits).items():
         json.dump(v, open(f'{DATA}/out/{k}.json', 'w'), default=str)
     print(f'week {week}: {len(slate)} games, top picks: {[g["top"] for g in slate if g["top"]]}')
     if DRY:
         print('dry run: nothing published')
         return
-    for k, v in dict(slate=slate, rank=rank, log=logs, h2h=h2h, meta=meta).items():
+    for k, v in dict(slate=slate, rank=rank, log=logs, h2h=h2h, splits=splits, meta=meta).items():
         print('publish', k, ingest('kv', {'key': k, 'value': v}))
     seed = os.path.join(HERE, 'seed', 'results_wk12_13.json')
     print('seed results', ingest('results', json.load(open(seed))))

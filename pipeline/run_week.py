@@ -54,7 +54,7 @@ def main(season=2026, week=None):
     qt = qt.sort_values('rating', ascending=False)
     qbs = [dict(name=n, team=t, rating=r, db=d) for n, t, r, d in zip(qt.name, qt.team, qt.rating, qt.db_season.fillna(0))]
     # injuries (Out / Doubtful), weighted by recent snap share incl. games missed
-    inj = pd.read_csv(f'{M.DATA}/inj_{season}.csv'); inj = inj[(inj.week == week) & inj.report_status.isin(['Out', 'Doubtful'])]
+    inj = pd.read_csv(f'{M.DATA}/inj_{season}.csv'); inj = inj[(inj.week == week) & inj.report_status.isin(['Out', 'Doubtful', 'Questionable'])]
     sn = pd.read_csv(f'{M.DATA}/snaps_{season}.csv')
     injl = []
     for _, x in inj.iterrows():

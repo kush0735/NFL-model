@@ -18,7 +18,8 @@ S = dict(
     ml_edge_full=0.05,  # B10 ML edge that earns full value points
     ml_conf_full=0.85,  # B11 ML win % that earns full confidence points
     inj_cap=3.5,        # B14 injury cap per team
-    doubtful=0.75,      # B15 Doubtful counts as this share of Out
+    doubtful=1.0,       # Doubtful regulars played 1.4% of the time (2018-26, 588 cases): counts as Out
+    questionable=0.33,  # Questionable regulars played 72% of the time and missed ~33% of their usual snaps (5,924 cases)
     sd_margin=13.0,     # B16
     sd_total=13.2,      # B17
     total_center=0.2,   # B18
@@ -90,7 +91,7 @@ def injury_points(injuries):
     out = {}
     for x in injuries:
         side = 'Off' if x['side'] in ('Off', 'ST') and x['pos'] != 'P' else 'Def'
-        val = POSVAL.get(x['pos'], 0.2) * x['snap'] * (S['doubtful'] if x['status'] == 'Doubtful' else 1.0)
+        val = POSVAL.get(x['pos'], 0.2) * x['snap'] * {'Doubtful': S['doubtful'], 'Questionable': S['questionable']}.get(x['status'], 1.0)
         out[(x['team'], side)] = out.get((x['team'], side), 0.0) + val
     return out
 

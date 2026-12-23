@@ -69,6 +69,7 @@ export const PAIRS = [
   ['Red Zone TD %', 'Red Zone TD % Allowed', 'Red zone TD'],
   ['Turnovers/G', 'Takeaways/G', 'Turnovers vs takeaways'],
   ['Sacks Allowed/G', 'Sacks/G', 'Sacks'],
+  ['Pressure Allowed %', 'Pressure %', 'Pressure (sacks, hits, hurries)'],
 ];
 
 export function fmtStat(k, v) {
