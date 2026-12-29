@@ -2,9 +2,10 @@ name: Build slate
 # Full refresh: nflverse data -> ratings -> projections -> picks -> Supabase, then lock and grade.
 # Daily at 8:47 AM ET (injury and line updates) and Wednesday 12:05 PM ET (new week's slate).
 on:
-  schedule:
-    - cron: '47 13 * * *'
-    - cron: '5 17 * * 3'
+  # Schedules paused (off-season / betting break). To turn back on, remove the # on the next lines.
+  # schedule:
+  #   - cron: '47 13 * * *'
+  #   - cron: '5 17 * * 3'
   workflow_dispatch:
 
 concurrency:
@@ -34,5 +35,7 @@ jobs:
         env:
           NFL_DATA: ${{ github.workspace }}/data
           NFL_INGEST_TOKEN: ${{ secrets.NFL_INGEST_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python build.py
